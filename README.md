@@ -55,6 +55,10 @@
 
 ## 安装
 
+在支持 Skill 的工具里安装 github 上的 nuan-en-coach skill：https://github.com/ahnuange/nuan-en-coach
+
+命令行方式：
+
 ```bash
 npx -y skills add ahnuange/nuan-en-coach -g --all
 ```
