@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>单词破案网页模板 · nuan-en-coach</title>
+<!--
+  怎么用：只改下面 script#word-data 里的数据，别的都不要动。
+  换一个词 = 换一份数据，存成新文件（比如 friend.html），一页一词。
+
+  数据字段：
+  word        要学的这个词
+  meaning     中文意思
+  story       { en: [两句极简英文，目标词自己出现], zh: 中文意思, punch: 包袱那句 }
+              story 里可以顺手把前几天攻下的旧词织进去，孩子会认出老朋友
+  chunk       故事里挑出来的两到四个词的顺口小块，跟着喊用
+  echo        旧词回炉 [{ w: "breakfast", m: "早餐" }]，没有就删掉这一行
+  sentence    { text: 带空格的句子, zh: 中文 }   第三屏第二关用
+  cells       按字母把词切成一格一格，spy 标记哪个是卧底
+              [{ t: "h", spy: false }, { t: "ea", spy: true, why: "两个字母只读一个短短的 /e/" }]
+  spy_hint    孩子卡住时的线索，一句大白话
+  team        熟词小队，两三个他早就会的词
+  code        暗号读音 { text: "hel-thy", note: "心里按两块走" }
+  distractors 第二天回访的干扰项，两三个别的中文意思
+  ask         第三屏要拼的那个词（一般等于 word）
+
+  回访：第二天打开同一个网页，会先弹 15 秒盲拼。
+        第五天用地址后面加 #第五天 打开，只听音写。
+
+  读屏节奏是估算的：浏览器拿不到真人发音的逐格时间轴，
+  所以整词读音播放时，格子按字母多少大致跟着亮。
+-->
+<style>
+  :root{
+    --paper:#F5F0E8; --ink:#2C2419; --clay:#8B6B4A;
+    --wood:#D4A76A; --bamboo:#5B8C6B; --gold:#C8963E;
+    --line:#E2D8C8; --spy:#B8563F;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--paper); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    line-height:1.75; font-size:18px;
+    padding:20px 18px 40px; min-height:100vh;
+  }
+  .wrap{max-width:660px;margin:0 auto}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;min-height:20px}
+  .dots{display:flex;gap:8px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--line)}
+  .dot.on{background:var(--bamboo)}
+  .mode{font-size:13px;color:var(--clay);letter-spacing:.04em}
+  .card{
+    background:#FFFDF8;border:1px solid var(--line);border-radius:20px;
+    padding:26px 22px;box-shadow:0 2px 0 rgba(44,36,25,.04);
+  }
+  .screen{display:none}
+  .screen.on{display:block;animation:fade .22s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  h1{font-size:30px;line-height:1.35;margin:4px 0 6px}
+  h2{font-size:20px;margin:0 0 14px;font-weight:600}
+  .sub{color:var(--clay);font-size:15px;margin:0 0 16px}
+  p{margin:0 0 14px}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    min-height:52px;padding:0 22px;border-radius:14px;border:1px solid transparent;
+    background:var(--bamboo);color:#fff;font-size:17px;font-family:inherit;
+    cursor:pointer;transition:transform .12s ease;
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn.ghost{background:transparent;color:var(--clay);border-color:var(--line)}
+  .btn.wood{background:var(--clay)}
+  .btn.small{min-height:44px;padding:0 16px;font-size:16px}
+  .row{display:flex;gap:12px;flex-wrap:wrap;margin-top:20px}
+  .tap-note{font-size:14px;color:var(--clay);margin-top:10px}
+  /* 微故事 */
+  .story{background:#FFF9EF;border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px;margin:6px 0 16px}
+  .story p.en{font-size:21px;line-height:1.6;margin:0 0 8px;letter-spacing:.01em}
+  .story p.en:last-of-type{margin-bottom:0}
+  .story .zh{font-size:15px;color:var(--clay);margin-top:12px;display:none}
+  .story .zh.on{display:block}
+  .tgt{border-bottom:3px solid var(--gold);cursor:pointer}
+  /* 跟读小块 + 旧词回炉 */
+  .chunkbox{margin-top:16px}
+  .chunkcard{
+    border:1px dashed var(--wood);border-radius:14px;background:#FFFBF1;
+    padding:14px 16px;
+  }
+  .chunkcard .line{font-size:21px;margin:0 0 10px;letter-spacing:.01em}
+  .chunkcard .hintline{font-size:14px;color:var(--clay);margin:0}
+  .echo{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px;font-size:14px;color:var(--clay)}
+  .echo button{
+    border:1px solid var(--line);background:#fff;border-radius:10px;
+    padding:6px 10px;font-family:inherit;font-size:16px;color:var(--ink);cursor:pointer;
+  }
+  /* 字素格 */
+  .cells{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 8px}
+  .cell{
+    min-width:46px;min-height:60px;padding:8px 10px;border-radius:12px;
+    border:2px solid var(--line);background:#fff;font-size:24px;
+    display:flex;align-items:center;justify-content:center;
+    cursor:pointer;font-family:inherit;color:var(--ink);
+    transition:background .15s, border-color .15s;
+  }
+  .cell.lit{background:#FBEFD9;border-color:var(--wood)}
+  .cell.found{border-color:var(--spy);background:#FBEDE8}
+  .cell.honest{border-color:var(--bamboo);background:#EEF5F0}
+  .case{
+    margin-top:16px;padding:16px;border-radius:14px;background:#F7F2E7;
+    font-size:17px;display:none;
+  }
+  .case.on{display:block}
+  .case b{color:var(--bamboo)}
+  .case .teamrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+  .case .teamrow button{
+    border:1px solid var(--line);background:#fff;border-radius:12px;
+    padding:8px 12px;font-family:inherit;font-size:17px;cursor:pointer;color:var(--ink);
+  }
+  .case .teamrow button span{display:block;font-size:13px;color:var(--clay)}
+  /* 闯关 */
+  .stage-note{font-size:15px;color:var(--clay);margin:0 0 12px}
+  .blankline{
+    display:flex;align-items:center;flex-wrap:wrap;gap:4px;
+    border:2px dashed var(--line);border-radius:14px;padding:14px 16px;
+    font-size:30px;letter-spacing:.04em;background:#FFFDF8;min-height:76px;
+  }
+  .blankline .box{
+    display:inline-flex;align-items:center;justify-content:center;
+    min-width:56px;height:52px;border-bottom:3px solid var(--wood);
+    font-size:30px;letter-spacing:.04em;
+  }
+  .blankline .box.filled{border-bottom-color:var(--bamboo)}
+  .slot{
+    min-width:56px;height:52px;width:56px;border:none;border-bottom:3px solid var(--wood);
+    border-radius:0;background:transparent;font-family:inherit;font-size:26px;
+    text-align:center;color:var(--ink);padding:0;letter-spacing:.04em;
+  }
+  .slot:focus{outline:none;border-bottom-color:var(--bamboo)}
+  input[type=text]{
+    width:100%;min-height:58px;border:2px solid var(--line);border-radius:14px;
+    padding:0 16px;font-size:26px;font-family:inherit;color:var(--ink);
+    background:#fff;letter-spacing:.04em;
+  }
+  input[type=text]:focus{outline:none;border-color:var(--bamboo)}
+  .fb{margin-top:14px;font-size:17px;min-height:28px}
+  .fb.ok{color:var(--bamboo)}
+  .fb.soft{color:var(--clay)}
+  .answer{
+    margin-top:18px;padding:16px;border-radius:14px;background:#F7F2E7;
+    font-size:22px;display:none;letter-spacing:.02em;
+  }
+  .answer small{display:block;font-size:14px;color:var(--clay);letter-spacing:0;margin-top:6px}
+  /* 暗号卡 */
+  .codecard{
+    border:2px solid var(--gold);border-radius:18px;background:#FFFBF1;
+    padding:20px;margin:8px 0 18px;
+  }
+  .codecard .big{font-size:26px;letter-spacing:.03em;margin:0 0 6px}
+  .codecard .small{font-size:15px;color:var(--clay);margin:0}
+  .medal{font-size:15px;color:var(--clay);margin-top:14px}
+  .medal b{color:var(--gold)}
+  .foot{margin-top:18px;font-size:13px;color:#9A8E7C;text-align:center}
+  /* 盲拼浮层 */
+  .overlay{
+    position:fixed;inset:0;background:rgba(44,36,25,.55);
+    display:none;align-items:center;justify-content:center;padding:20px;z-index:9;
+  }
+  .overlay.on{display:flex}
+  .overlay .box{
+    background:#FFFDF8;border-radius:20px;padding:24px 20px;max-width:420px;width:100%;
+  }
+  .overlay h2{font-size:19px;margin-bottom:6px}
+  @media (max-width:400px){
+    body{font-size:17px;padding:16px 14px 32px}
+    h1{font-size:26px}
+    .card{padding:22px 18px;border-radius:16px}
+    .cell{min-width:40px;min-height:52px;font-size:21px}
+    .blankline{font-size:26px}
+    .blankline .box{min-width:46px;height:46px;font-size:26px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="top">
+    <div class="dots" id="dots"></div>
+    <div class="mode" id="mode"></div>
+  </div>
+
+  <div class="card">
+
+    <!-- 一：微故事 -->
+    <section class="screen on" data-screen="1">
+      <p class="sub">第一屏 · 先听一个小故事</p>
+      <h1 id="word"></h1>
+      <div class="story" id="story"></div>
+      <div class="row">
+        <button class="btn wood" id="play-story">听一遍</button>
+        <button class="btn ghost" id="show-zh">看不懂中文意思</button>
+        <button class="btn" id="to2">看见了，往下走</button>
+      </div>
+      <div class="chunkbox" id="chunkbox"></div>
+      <p class="tap-note">故事里那个带下划线的词，就是今天要抓的。</p>
+    </section>
+
+    <!-- 二：抓卧底 -->
+    <section class="screen" data-screen="2">
+      <h2>这个词里有一个卧底</h2>
+      <p class="sub">点一下这个词，跟着听。然后找出那个不按规矩发音、或者躲着不出声的格子。</p>
+      <div class="cells" id="cells"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn wood small" id="hear-word">再听一遍整词</button>
+        <button class="btn ghost small" id="reset-cells">重新看</button>
+      </div>
+      <div class="case" id="case"></div>
+      <div class="row">
+        <button class="btn ghost" data-prev="1">回到故事</button>
+        <button class="btn" data-next="3">来闯第一关</button>
+      </div>
+    </section>
+
+    <!-- 三：两阶闯关 -->
+    <section class="screen" data-screen="3">
+      <h2 id="stage-title">第一关 · 只填卧底那一格</h2>
+      <p class="stage-note" id="stage-note">老实字母都给你留着，你只管把卧底补上。</p>
+      <div class="blankline" id="blankline"></div>
+      <input type="text" id="stage-input" autocomplete="off" autocapitalize="off" spellcheck="false" style="display:none" placeholder="听清了就写">
+      <div class="fb" id="stage-fb"></div>
+      <div class="row">
+        <button class="btn" id="stage-check">好了</button>
+        <button class="btn ghost" id="stage-hint">给点提示</button>
+      </div>
+      <div class="row">
+        <button class="btn ghost" data-prev="2">再看看卧底</button>
+      </div>
+    </section>
+
+    <!-- 四：暗号卡 + 金星锁 -->
+    <section class="screen" data-screen="4">
+      <p class="sub">今天就到这儿</p>
+      <h2>把这张卡记住，别的先不管</h2>
+      <div class="codecard">
+        <p class="big" id="code-text"></p>
+        <p class="small" id="code-note"></p>
+      </div>
+      <p class="sub" id="gold-note"></p>
+      <div class="medal" id="medal"></div>
+      <div class="row">
+        <button class="btn ghost" data-prev="3">再闯一次</button>
+      </div>
+    </section>
+
+    <!-- 第五天 -->
+    <section class="screen" data-screen="r5">
+      <p class="sub">第五天 · 只听音写</p>
+      <h2>只给你声音，别的都不给</h2>
+      <div class="row" style="margin:0 0 18px">
+        <button class="btn wood" id="r5-play">听一遍</button>
+      </div>
+      <input type="text" id="r5-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="听清了就写">
+      <div class="row">
+        <button class="btn" id="r5-check">写完了</button>
+      </div>
+      <div class="fb" id="r5-fb"></div>
+      <div class="answer" id="r5-answer"></div>
+    </section>
+
+  </div>
+
+  <p class="foot">阿暖哥 · 英语单词教练</p>
+</div>
+
+<!-- 隔天 15 秒盲拼 -->
+<div class="overlay" id="quiz">
+  <div class="box">
+    <h2>昨天那个卧底，你还记得吗</h2>
+    <p class="sub">不看提示，写一次。写错也没事。</p>
+    <input type="text" id="quiz-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="写在这里">
+    <div class="fb" id="quiz-fb"></div>
+    <div class="row">
+      <button class="btn" id="quiz-check">写完了</button>
+      <button class="btn ghost" id="quiz-skip">先不写</button>
+    </div>
+  </div>
+</div>
+
+<script id="word-data" type="application/json">
+{
+  "word": "healthy",
+  "meaning": "健康的",
+  "story": {
+    "en": ["Tom eats a lot of bread.", "He is healthy."],
+    "zh": "汤姆吃了很多面包。他是健康的。",
+    "punch": "面包吃得多还健康，你信吗"
+  },
+  "chunk": "a healthy cat",
+  "echo": [ { "w": "breakfast", "m": "早餐" } ],
+  "sentence": { "text": "He is ___.", "zh": "他很健康。" },
+  "cells": [
+    { "t": "h", "spy": false },
+    { "t": "ea", "spy": true, "why": "ea 两个字母，只读一个短短的 /e/，跟 bread、head 是一伙" },
+    { "t": "l", "spy": false },
+    { "t": "th", "spy": false },
+    { "t": "y", "spy": false }
+  ],
+  "spy_hint": "想想吃面包、动脑筋，中间那两个一伙的字母是谁",
+  "team": [ { "w": "bread", "m": "面包" }, { "w": "head", "m": "脑袋" } ],
+  "code": { "text": "hel-thy", "note": "心里按两块走：先 hel，再 thy" },
+  "distractors": ["仔细的", "有帮助的", "整齐的"],
+  "ask": "healthy"
+}
+</script>
+
+<script>
+(function(){
+  var DATA = JSON.parse(document.getElementById('word-data').textContent);
+  var $ = function(id){ return document.getElementById(id); };
+  var WORD = DATA.ask || DATA.word;
+
+  /* ---------- 朗读 ---------- */
+  var ttsOk = ('speechSynthesis' in window);
+  var en = null, zh = null;
+  function pickVoices(){
+    if(!ttsOk) return;
+    var vs = window.speechSynthesis.getVoices() || [];
+    for(var i=0;i<vs.length;i++){ if(!en && /^en[-_]US/i.test(vs[i].lang)) en = vs[i]; }
+    for(var j=0;j<vs.length;j++){ if(!en && /^en/i.test(vs[j].lang)) en = vs[j]; }
+    for(var k=0;k<vs.length;k++){ if(!zh && /^(zh|cmn)/i.test(vs[k].lang)) zh = vs[k]; }
+  }
+  if(ttsOk){
+    pickVoices();
+    window.speechSynthesis.onvoiceschanged = pickVoices;
+  } else {
+    $('story').insertAdjacentHTML('beforeend','<p class="tap-note">这个浏览器发不出声音，跟着旁边的大人念也一样。</p>');
+  }
+  /* 英文和中文分成两条独立朗读，绝不混着念 */
+  function sayEN(text, rate){
+    if(!ttsOk || !text) return;
+    try{
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US'; u.rate = rate || 0.85;
+      if(en) u.voice = en;
+      window.speechSynthesis.speak(u);
+    }catch(e){}
+  }
+  function sayZH(text){
+    if(!ttsOk || !text) return;
+    try{
+      var q = new SpeechSynthesisUtterance(text);
+      q.lang = 'zh-CN'; q.rate = 0.95;
+      if(zh) q.voice = zh;
+      window.speechSynthesis.speak(q);
+    }catch(e){}
+  }
+  /* 只在整词层面朗读，绝不单独念 th、h 这类辅音块 */
+  function sayWord(){ sayEN(WORD, 0.82); }
+
+  /* ---------- 屏切换 ---------- */
+  var ORDER = ['1','2','3','4'];
+  var screens = document.querySelectorAll('.screen');
+  function show(name){
+    for(var i=0;i<screens.length;i++){
+      screens[i].classList.toggle('on', screens[i].getAttribute('data-screen') === name);
+    }
+    window.scrollTo({top:0, behavior:'smooth'});
+    var idx = ORDER.indexOf(name);
+    var dots = document.querySelectorAll('.dot');
+    for(var k=0;k<dots.length;k++){ dots[k].classList.toggle('on', idx >= 0 && k === idx); }
+  }
+  function buildDots(){
+    for(var i=0;i<ORDER.length;i++){
+      var d = document.createElement('div'); d.className = 'dot'; $('dots').appendChild(d);
+    }
+  }
+
+  /* ---------- 一：微故事 ---------- */
+  function renderStory(){
+    $('word').textContent = DATA.word;
+    var box = $('story');
+    var lines = (DATA.story && DATA.story.en) || [];
+    var html = '';
+    lines.forEach(function(l){
+      var safe = l.replace(new RegExp('(' + WORD + ')', 'ig'), '<span class="tgt" data-w="1">$1</span>');
+      html += '<p class="en">' + safe + '</p>';
+    });
+    html += '<p class="zh" id="zh">' + ((DATA.story && DATA.story.zh) || '') +
+            ((DATA.story && DATA.story.punch) ? '<br><span style="color:#C8963E">' + DATA.story.punch + '</span>' : '') +
+            '</p>';
+    box.innerHTML = html;
+    box.querySelectorAll('.tgt').forEach(function(el){
+      el.onclick = function(){ sayEN(WORD, 0.8); };
+    });
+  }
+  $('play-story').onclick = function(){
+    var lines = (DATA.story && DATA.story.en) || [];
+    if(!ttsOk) return;
+    window.speechSynthesis.cancel();
+    lines.forEach(function(l, i){
+      setTimeout(function(){
+        var u = new SpeechSynthesisUtterance(l);
+        u.lang = 'en-US'; u.rate = 0.82; if(en) u.voice = en;
+        window.speechSynthesis.speak(u);
+      }, i * 2200);
+    });
+  };
+  $('show-zh').onclick = function(){
+    var z = $('zh'); if(z) z.classList.toggle('on');
+  };
+  $('to2').onclick = function(){ show('2'); };
+  function renderChunk(){
+    var box = $('chunkbox');
+    var html = '';
+    if(DATA.chunk){
+      html += '<div class="chunkcard"><p class="line">跟着喊：<b>' + DATA.chunk + '</b></p>'
+            + '<p class="hintline">听一遍，跟着念两遍。嘴顺了再往下走，不要求背。</p>'
+            + '<div class="row" style="margin-top:10px"><button class="btn wood small" id="say-chunk">听一遍，跟着喊</button></div></div>';
+    }
+    if(DATA.echo && DATA.echo.length){
+      html += '<div class="echo">上次会的还在：';
+      DATA.echo.forEach(function(e, i){
+        html += '<button data-echo="' + i + '">' + e.w + '・' + e.m + '</button>';
+      });
+      html += '</div>';
+    }
+    box.innerHTML = html;
+    var sc = $('say-chunk');
+    if(sc) sc.onclick = function(){
+      sayEN(DATA.chunk, 0.8);
+      setTimeout(function(){ sayEN(DATA.chunk, 0.75); }, 1600);
+    };
+    box.querySelectorAll('[data-echo]').forEach(function(b){
+      b.onclick = function(){
+        var e = DATA.echo[Number(b.getAttribute('data-echo'))];
+        if(e) sayEN(e.w, 0.8);
+      };
+    });
+  }
+
+  /* ---------- 二：抓卧底 ---------- */
+  function renderCells(){
+    var box = $('cells');
+    box.innerHTML = '';
+    (DATA.cells || []).forEach(function(c, i){
+      var b = document.createElement('button');
+      b.className = 'cell';
+      b.textContent = c.t;
+      b.onclick = function(){
+        // 点格子只播整词，再把这一格点亮，不单独念这个字母块
+        sayWord();
+        box.querySelectorAll('.cell').forEach(function(x){ x.classList.remove('lit'); });
+        b.classList.add('lit');
+      };
+      box.appendChild(b);
+    });
+    $('hear-word').onclick = function(){
+      sayWord();
+      var cells = box.querySelectorAll('.cell');
+      var total = 0;
+      (DATA.cells||[]).forEach(function(c){ total += c.t.length; });
+      var acc = 0;
+      (DATA.cells||[]).forEach(function(c, i){
+        var delay = (acc / total) * 700;
+        acc += c.t.length;
+        setTimeout(function(){
+          cells.forEach(function(x){ x.classList.remove('lit'); });
+          if(cells[i]) cells[i].classList.add('lit');
+        }, delay);
+      });
+    };
+    $('reset-cells').onclick = function(){
+      box.querySelectorAll('.cell').forEach(function(x){ x.classList.remove('lit','found','honest'); });
+      $('case').classList.remove('on');
+    };
+    // 让孩子自己点出卧底：点两下切换选中，第三屏前必须有判定
+    var picked = [];
+    box.querySelectorAll('.cell').forEach(function(b, i){
+      b.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+    });
+    box.onclick = null;
+    // 用长按代替？不用。改成：点过的格子先亮，再按「我找的是这一格」按钮
+    var judge = document.createElement('div');
+    judge.className = 'row';
+    judge.innerHTML = '<button class="btn" id="i-found">我找的是这一格</button>';
+    box.parentNode.insertBefore(judge, box.nextSibling);
+    judge.querySelector('#i-found').onclick = function(){
+      var lit = box.querySelectorAll('.cell.lit');
+      if(!lit.length){ return; }
+      var idx = Array.prototype.indexOf.call(box.querySelectorAll('.cell'), lit[lit.length-1]);
+      var cell = (DATA.cells||[])[idx];
+      var fb = $('case');
+      if(cell && cell.spy){
+        lit[lit.length-1].classList.add('found');
+        box.querySelectorAll('.cell').forEach(function(x, j){
+          if(DATA.cells[j] && !DATA.cells[j].spy) x.classList.add('honest');
+        });
+        fb.classList.add('on');
+        fb.innerHTML = '<b>抓到了。</b>' + (cell.why || '') +
+          '<div class="teamrow" id="teamrow"></div>' +
+          '<p class="small" style="margin:12px 0 0;font-size:15px;color:#8B6B4A">这一格你自己揪出来的，别人不能替你。</p>';
+        var tr = $('teamrow');
+        (DATA.team || []).forEach(function(t){
+          var bt = document.createElement('button');
+          bt.innerHTML = t.w + '<span>' + t.m + '</span>';
+          bt.onclick = function(){ sayEN(t.w, 0.8); };
+          tr.appendChild(bt);
+        });
+      } else {
+        fb.classList.add('on');
+        fb.innerHTML = '这一格挺老实的。再看看别的，特别是两个字母挤在一个格子里的那个。';
+      }
+    };
+  }
+
+  /* ---------- 三：两阶闯关 ---------- */
+  var stage = 1;
+  function spies(){ return (DATA.cells||[]).filter(function(c){ return c.spy; }); }
+  function wordsOf(cells){ return cells.map(function(c){ return c.t; }).join(''); }
+  function renderStage(){
+    var bl = $('blankline');
+    var input = $('stage-input');
+    $('stage-fb').textContent = '';
+    $('stage-fb').className = 'fb';
+    if(stage === 1){
+      $('stage-title').textContent = '第一关 · 只填卧底那一格';
+      $('stage-note').textContent = '老实字母都给你留着，你只管把卧底补上。';
+      bl.innerHTML = '';
+      (DATA.cells||[]).forEach(function(c){
+        if(c.spy){
+          var inp = document.createElement('input');
+          inp.type = 'text';
+          inp.className = 'slot';
+          inp.maxLength = c.t.length;
+          inp.style.width = Math.max(56, c.t.length * 34) + 'px';
+          inp.setAttribute('aria-label', '补上这一格');
+          inp.autocomplete = 'off';
+          inp.spellcheck = false;
+          inp.onkeydown = function(e){ if(e.key === 'Enter') $('stage-check').click(); };
+          bl.appendChild(inp);
+          setTimeout(function(){ inp.focus(); }, 60);
+        } else {
+          var s = document.createElement('span');
+          s.textContent = c.t;
+          bl.appendChild(s);
+        }
+      });
+      input.style.display = 'none';
+      $('stage-hint').style.display = '';
+    } else {
+      $('stage-title').textContent = '第二关 · 整词拼一遍';
+      var sent = (DATA.sentence && DATA.sentence.text) ? DATA.sentence.text : '____';
+      $('stage-note').textContent = '回到句子里：' + sent + ((DATA.sentence && DATA.sentence.zh) ? '（' + DATA.sentence.zh + '）' : '');
+      bl.innerHTML = '<span class="box" id="box-all" style="min-width:220px">' + new Array(WORD.length + 1).join('_') + '</span>';
+      input.style.display = 'block';
+      input.value = '';
+      input.focus();
+    }
+  }
+  function fillBox(id, text){
+    var b = $(id);
+    if(!b) return;
+    b.textContent = text;
+    b.classList.add('filled');
+  }
+  $('stage-check').onclick = function(){
+    var fb = $('stage-fb');
+    if(stage === 1){
+      var want = wordsOf(spies());
+      var slots = document.querySelectorAll('#blankline .slot');
+      var got = Array.prototype.map.call(slots, function(x){ return (x.value || '').trim(); }).join('');
+      if(!got){ fb.className = 'fb soft'; fb.textContent = '还没填。就填卧底那一格，别的都给你留着。'; return; }
+      if(got.toLowerCase() === want.toLowerCase()){
+        fb.className = 'fb ok';
+        fb.textContent = '卧底补上了。这一关算你过。';
+        sayWord();
+        setTimeout(function(){ stage = 2; renderStage(); }, 900);
+      } else {
+        fb.className = 'fb soft';
+        fb.textContent = '差一点。再听一遍整词，就听中间那一下。';
+        sayWord();
+      }
+      return;
+    }
+    var got2 = ($('stage-input').value || '').trim().toLowerCase();
+    if(got2 === WORD.toLowerCase()){
+      fb.className = 'fb ok';
+      fb.textContent = '整词也拼对了。不过今天对了只算今天。';
+      markLearned();
+      setTimeout(function(){ renderCode(); show('4'); }, 900);
+    } else if(!got2){
+      fb.className = 'fb soft';
+      fb.textContent = '还没写。写一半也行，先写你记得住的开头。';
+    } else {
+      // 渐退托底：不判红叉，按顺序漏提示
+      var revealed = Number($('stage-input').getAttribute('data-hint') || 0);
+      var hints = [
+        '头尾都稳住：第一个字母是 ' + WORD[0] + '，最后一个是 ' + WORD[WORD.length-1] + '。',
+        DATA.spy_hint || '中间那个卧底，刚才你自己抓到过。',
+        '整词给你看一眼：' + WORD + '。照着写两遍。'
+      ];
+      var h = hints[Math.min(revealed, hints.length - 1)];
+      $('stage-input').setAttribute('data-hint', revealed + 1);
+      fb.className = 'fb soft';
+      fb.textContent = h;
+      if(revealed >= 1){
+        if($('box-all')){ $('box-all').textContent = WORD; $('box-all').classList.add('filled'); }
+      }
+    }
+  };
+  $('stage-hint').onclick = function(){
+    var fb = $('stage-fb');
+    fb.className = 'fb soft';
+    fb.textContent = DATA.spy_hint || '看哪一格两个字母挤在一起。';
+  };
+
+  /* ---------- 四：暗号卡 ---------- */
+  function renderCode(){
+    $('code-text').textContent = (DATA.code && DATA.code.text) || WORD;
+    $('code-note').textContent = '念的时候：' + ((DATA.code && DATA.code.note) || '按小块慢慢念');
+    var rec = loadRec();
+    $('gold-note').textContent = '明天再打开这一页，先给你 15 秒，不看提示写一次。写对了才有金星。';
+    $('medal').innerHTML = rec.gold
+      ? '这颗词的金星已经拿到了：<b>永久金色</b>。'
+      : '今天先记一颗银星，金星留到明天。';
+  }
+
+  /* ---------- 存一根线，隔天来突击 ---------- */
+  function key(){ return 'nuan-en:' + WORD; }
+  function loadRec(){
+    try{ return JSON.parse(localStorage.getItem(key()) || '{}'); }catch(e){ return {}; }
+  }
+  function saveRec(o){
+    try{ localStorage.setItem(key(), JSON.stringify(o)); }catch(e){}
+  }
+  function markLearned(){
+    var r = loadRec();
+    r.last = new Date().toISOString().slice(0,10);
+    if(!r.first) r.first = r.last;
+    if(r.gold === undefined) r.gold = false;
+    saveRec(r);
+  }
+  function daysSince(dateStr){
+    if(!dateStr) return -1;
+    var then = new Date(dateStr + 'T00:00:00');
+    var now = new Date(new Date().toISOString().slice(0,10) + 'T00:00:00');
+    return Math.round((now - then) / 86400000);
+  }
+  function maybeQuiz(){
+    var r = loadRec();
+    if(!r.last || !r.first) return;
+    if(r.gold) return;
+    if(daysSince(r.last) < 1) return;
+    $('quiz').classList.add('on');
+    $('quiz-input').focus();
+  }
+  $('quiz-check').onclick = function(){
+    var got = ($('quiz-input').value || '').trim().toLowerCase();
+    var fb = $('quiz-fb');
+    var r = loadRec();
+    if(got === WORD.toLowerCase()){
+      r.gold = true; r.goldAt = new Date().toISOString().slice(0,10); saveRec(r);
+      fb.className = 'fb ok';
+      fb.textContent = '没看提示就写对了，这颗词的金星是你的了。';
+      setTimeout(function(){ $('quiz').classList.remove('on'); renderCode(); }, 1200);
+    } else {
+      fb.className = 'fb soft';
+      fb.textContent = got ? '这次没写全。回去把暗号卡再看一眼，明天再来。' : '一个字没写也没关系。看一眼暗号卡，明天再来。';
+    }
+  };
+  $('quiz-skip').onclick = function(){ $('quiz').classList.remove('on'); };
+
+  /* ---------- 第五天 ---------- */
+  $('r5-play').onclick = sayWord;
+  $('r5-check').onclick = function(){
+    var got = ($('r5-input').value || '').trim().toLowerCase();
+    var fb = $('r5-fb');
+    var box = $('r5-answer');
+    var half = WORD.slice(0, Math.ceil(WORD.length / 2));
+    var blanks = new Array(Math.max(WORD.length - half.length, 1) + 1).join('_');
+    box.innerHTML = '答案：<b>' + WORD + '</b><small>自己对着看，对上几个字母算几个字母。写两遍就停。</small>';
+    box.style.display = 'block';
+    if(!got){ fb.className = 'fb soft'; fb.textContent = '一个字没写也没关系。前半截是这个：' + half + blanks + '，照着写两遍。'; }
+    else if(got === WORD.toLowerCase()){
+      fb.className = 'fb ok';
+      fb.textContent = '听音也写对了。这个词现在交给你的耳朵了。';
+      var r = loadRec(); r.gold = true; r.goldAt = new Date().toISOString().slice(0,10); saveRec(r);
+    } else {
+      fb.className = 'fb soft';
+      fb.textContent = '前半截是这个：' + half + blanks + '。照着写两遍，写的时候嘴上跟着念。';
+    }
+  };
+
+  /* ---------- 绑定 ---------- */
+  document.querySelectorAll('[data-next]').forEach(function(b){
+    b.onclick = function(){ show(b.getAttribute('data-next')); };
+  });
+  document.querySelectorAll('[data-prev]').forEach(function(b){
+    b.onclick = function(){ show(b.getAttribute('data-prev')); };
+  });
+  $('stage-input') && $('stage-input').addEventListener('keydown', function(e){
+    if(e.key === 'Enter') $('stage-check').click();
+  });
+  $('r5-input').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('r5-check').click(); });
+  $('quiz-input').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('quiz-check').click(); });
+
+  /* ---------- 启动 ---------- */
+  buildDots();
+  renderStory();
+  renderChunk();
+  renderCells();
+  renderStage();
+  var hash = '';
+  try{ hash = decodeURIComponent(window.location.hash || ''); }catch(e){ hash = window.location.hash || ''; }
+  if(hash.indexOf('第五天') > -1 || hash === '#day5'){
+    document.querySelectorAll('.dot').forEach(function(d){ d.style.display = 'none'; });
+    $('mode').textContent = '第五天';
+    show('r5');
+  } else {
+    $('mode').textContent = '第一次';
+    show('1');
+  }
+  maybeQuiz();
+})();
+</script>
+</body>
+</html>
